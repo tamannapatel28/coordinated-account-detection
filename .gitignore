@@ -1,5 +1,24 @@
+# Data (large files, not for git)
+data/
 outputs/
+
+# Python
 __pycache__/
 *.pyc
-.DS_Store
+*.pyo
+.venv/
+env/
+
+# Jupyter
 .ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Claude / AI tooling
+CLAUDE.md
+.claude/
+
+# IDE
+.vscode/
+.idea/
