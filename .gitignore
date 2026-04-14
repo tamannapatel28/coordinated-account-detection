@@ -1,6 +1,11 @@
 # Data (large files, not for git)
 data/
-outputs/
+outputs/*.npy
+outputs/*.parquet
+
+# Allow plots and results
+!outputs/*.png
+!outputs/*.csv
 
 # Python
 __pycache__/
