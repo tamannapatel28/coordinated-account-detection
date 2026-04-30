@@ -51,7 +51,13 @@ pip install -r requirements.txt
 │   └── behavioral.py             # Per-account behavioral feature extraction
 ├── outputs/                      # Generated plots and result summaries
 │   ├── results_summary.md        # M2 model comparison table
-│   └── m3_results_summary.txt    # M3 full results
+│   ├── m3_results_summary.txt    # M3 full results
+│   ├── colab_*.parquet           # Preprocessed account-level train/test splits (cached)
+│   └── behavioral_*.parquet      # Per-account behavioral features (cached)
+├── docs/
+│   └── decisions.md              # Running log of every significant technical decision and why
+├── scripts/
+│   └── prep_for_colab.py         # Generates colab_*.parquet files locally for Colab upload
 └── requirements.txt
 ```
 
@@ -59,14 +65,16 @@ pip install -r requirements.txt
 
 Run notebooks in order. Each notebook caches its outputs to `outputs/` so subsequent runs are fast.
 
-| Notebook | What it does | Runtime |
-|----------|-------------|---------|
-| `01_eda.ipynb` | Dataset statistics, class balance, language distribution | ~2 min |
-| `02_binary_baselines.ipynb` | TF-IDF + LR, frozen ST + LR, confusion matrices, SHAP | ~10 min |
-| `03_finetuned.ipynb` | Fine-tune DistilBERT EN + multilingual (requires GPU) | ~2 hrs on Colab |
-| `04_coordination.ipynb` | Behavioral features, pairwise classifier, HDBSCAN, Louvain, calibration, ablation | ~30 min (first run) |
+| Notebook | What it does | Runtime | Cached outputs included |
+|----------|-------------|---------|------------------------|
+| `01_eda.ipynb` | Dataset statistics, class balance, language distribution | ~2 min | — |
+| `02_binary_baselines.ipynb` | TF-IDF + LR, frozen ST + LR, confusion matrices, SHAP | ~10 min | — |
+| `03_finetuned.ipynb` | Fine-tune DistilBERT EN + multilingual (requires GPU) | ~2 hrs on Colab | — |
+| `04_coordination.ipynb` | Behavioral features, pairwise classifier, HDBSCAN, Louvain, calibration, ablation | ~30 min (first run), ~5 min (cached) | `outputs/colab_*.parquet`, `outputs/behavioral_*.parquet` |
 
 For `03_finetuned.ipynb`, use Google Colab with a GPU runtime. The fine-tuned model checkpoints are saved to Google Drive.
+
+**Skipping to notebook 04?** The preprocessed account-level splits (`outputs/colab_train_en.parquet`, `colab_test_en.parquet`, etc.) and behavioral feature tables (`outputs/behavioral_train.parquet`, `outputs/behavioral_r3.parquet`) are included in the repo. You can run `04_coordination.ipynb` directly without re-running notebooks 01–02. Sentence-transformer embeddings (`.npy`, ~600 MB) are not included — notebook 04 will recompute them on first run and cache locally.
 
 ## Key Results
 
