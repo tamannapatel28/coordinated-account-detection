@@ -1,0 +1,333 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+
+\title{Detecting Coordinated Information Operations on Social Media}
+\author{
+    Tasnim Chowdhury, Tamanna Patel, Ruth Taddesse \\
+    Deep Learning (Spring 2026) \\
+    \texttt{hiya.spam32@gmail.com}
+}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\begin{itemize}[noitemsep]
+    \item \textbf{Problem:} Detect coordinated information operation (IO) accounts on Twitter, distinguishing state-sponsored trolls from legitimate users.
+    \item \textbf{Approach:} We progress from TF-IDF baselines through fine-tuned DistilBERT to graph-based coordination analysis, combining text embeddings with behavioral signals (posting time, hashtag overlap, follower counts).
+    \item \textbf{Key results:} Fine-tuned DistilBERT achieves macro F1 0.950 / IO F1 0.920 on the primary test set. Behavioral feature fusion and Platt calibration further improve robustness. Louvain community detection identifies a 34-account cluster that is 100\% IO operators, surfacing a coordinated sub-network invisible to per-account classifiers.
+\end{itemize}
+\end{abstract}
+
+\section{Introduction}
+
+State-sponsored information operations (IOs) exploit social media to manipulate public opinion at scale. The Internet Research Agency (IRA), a Russian organization, operated thousands of fake Twitter accounts during the 2016 US election and beyond. Twitter released de-identified datasets of these accounts, enabling research into automated IO detection.
+
+Detecting IO accounts is a binary classification problem: given an account's tweet history, determine whether it is a state-sponsored operator (\texttt{is\_control=False}) or a legitimate user (\texttt{is\_control=True}). We extend this to \emph{coordination detection}: identifying groups of IO accounts that act in concert rather than independently.
+
+Our objectives are:
+\begin{enumerate}[noitemsep]
+    \item Build accurate per-account binary classifiers using text and behavioral signals.
+    \item Detect coordinated behavior via pairwise similarity classifiers and graph clustering.
+    \item Evaluate cross-campaign generalization on an out-of-distribution (OOD) dataset.
+    \item Improve calibration for low-prevalence deployment settings.
+\end{enumerate}
+
+\section{Related Work (optional)}
+
+Prior work on IO detection largely relies on account metadata (follower counts, creation dates) or content features (TF-IDF, n-grams)~\cite{varol2017online}. Transformer-based models have shown strong performance on social media text~\cite{devlin2019bert}. Coordination detection using graph methods is less explored; Luceri et al.~\cite{luceri2020detecting} use temporal synchrony while Pacheco et al.~\cite{pacheco2021uncovering} use retweet networks. Our work combines text-based embeddings with behavioral features and both pairwise and graph-based coordination analysis.
+
+\section{Methodology}
+
+\subsection{Dataset}
+
+We use three IRA datasets released by Twitter:
+\begin{itemize}[noitemsep]
+    \item \textbf{Russia 1 + Russia 2} (R1+R2): $\sim$35k accounts, $\sim$4.7M tweets — primary train/test split (80/20 stratified by account, seed 42).
+    \item \textbf{Russia 3} (R3): $\sim$580 accounts, Arabic-dominant, only 5 IO accounts — OOD cross-campaign evaluation.
+\end{itemize}
+
+Preprocessing: remove retweets, cap at 500 tweets per account, require $\geq$50 words after aggregation, concatenate all tweets per account into a single document.
+
+\subsection{Overall Pipeline}
+
+\begin{enumerate}[noitemsep]
+    \item \textbf{Text features:} TF-IDF (up to 50k n-grams) and sentence-transformer embeddings (all-MiniLM-L6-v2, 384-dim).
+    \item \textbf{Behavioral features:} Per-account signals extracted from metadata fields.
+    \item \textbf{Binary classifiers:} Logistic Regression on text features; fine-tuned DistilBERT end-to-end.
+    \item \textbf{Coordination detection:} Pairwise LR classifier on account-pair features; HDBSCAN and Louvain clustering.
+    \item \textbf{Calibration:} Platt scaling and isotonic regression for low-prevalence settings.
+\end{enumerate}
+
+\subsection{Behavioral Feature Extraction}
+
+From the raw parquet fields (\texttt{post\_time}, \texttt{hashtags}, \texttt{urls}, \texttt{follower\_count}, \texttt{account\_mentions}) we extract per-account features:
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Posting time entropy:} Shannon entropy of hourly posting distribution — low entropy indicates highly scheduled behavior.
+    \item \textbf{Peak hour:} Hour of day with most posts.
+    \item \textbf{Log follower / following counts.}
+    \item \textbf{Mean hashtags, URLs, mentions per tweet.}
+    \item \textbf{Unique hashtag count.}
+\end{itemize}
+
+\subsection{Pairwise Coordination Classifier}
+
+For each account pair $(i, j)$, we construct a feature vector:
+\[
+\mathbf{x}_{ij} = [\text{text\_sim}, \text{follower\_diff}, \text{log\_followers}_i, \text{log\_followers}_j, \text{follower\_mean}, \text{entropy\_diff}]
+\]
+where $\text{text\_sim}$ is cosine similarity of sentence-transformer embeddings. A pair is labeled \emph{coordinated} if both accounts are IO operators. We sample 50k positive pairs and 150k negative pairs, then train a logistic regression classifier.
+
+\subsection{Graph Clustering}
+
+We construct an account similarity graph where edge weights are pairwise cosine similarities of sentence-transformer embeddings, thresholded at 0.7. We apply:
+\begin{itemize}[noitemsep]
+    \item \textbf{HDBSCAN} on the embedding matrix directly (\texttt{min\_cluster\_size=5}).
+    \item \textbf{Louvain} community detection on the weighted adjacency graph.
+\end{itemize}
+
+Clusters are evaluated with Adjusted Rand Index (ARI) and Normalized Mutual Information (NMI) against the binary IO/legitimate ground truth.
+
+\subsection{Design Decisions}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Account-level aggregation:} Concatenating all tweets avoids the need to label individual tweets (which are unlabeled in the IRA dataset) and provides richer stylometric signal.
+    \item \textbf{English-only for DistilBERT EN:} The IRA dataset is $\sim$60\% English; we train a separate multilingual variant for OOD generalization.
+    \item \textbf{Negative sampling for pairwise:} The $O(n^2)$ pair space is intractable for 28k accounts; we use 1:3 positive-to-negative sampling.
+    \item \textbf{Platt scaling for calibration:} IO prevalence in deployment may be $<$5\%; uncalibrated classifiers tend to over-predict the majority class at extreme thresholds.
+\end{itemize}
+
+\section{Implementation}
+
+\textbf{Technologies:} Python 3.11, PyTorch 2.0, HuggingFace Transformers, sentence-transformers, scikit-learn 1.3, HDBSCAN, python-louvain, NetworkX, SHAP.
+
+\textbf{Components:}
+\begin{itemize}[noitemsep]
+    \item \texttt{src/preprocess.py} — data loading, retweet removal, aggregation, train/test split.
+    \item \texttt{src/features.py} — TF-IDF vectorizer, sentence-transformer embedding extraction (with caching).
+    \item \texttt{src/behavioral.py} — per-account behavioral feature extraction.
+    \item \texttt{notebooks/01\_eda.ipynb} — EDA: class balance, language distribution, tweet counts.
+    \item \texttt{notebooks/02\_binary\_baselines.ipynb} — TF-IDF + LR, frozen ST + LR, SHAP explainability.
+    \item \texttt{notebooks/03\_finetuned.ipynb} — fine-tuning DistilBERT (run on Colab GPU).
+    \item \texttt{notebooks/04\_coordination.ipynb} — behavioral features, pairwise classifier, clustering, calibration, ablation.
+\end{itemize}
+
+Fine-tuned models: DistilBERT-base-uncased and DistilBERT-base-multilingual-cased, 3 epochs, LR$=2\times10^{-5}$, batch size 32, saved to Google Drive.
+
+\section{Experiments and Evaluation}
+
+\subsection{Experimental Setup}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Primary test set:} 20\% held-out split of R1+R2 (stratified by account).
+    \item \textbf{OOD test:} All of R3 (different campaign, Arabic-dominant).
+    \item \textbf{Metrics:} Macro F1 (primary), IO-class F1, accuracy, ROC-AUC for pairwise; ARI and NMI for clustering.
+    \item \textbf{Class balance:} R1+R2 is $\sim$10\% IO; R3 is $<$1\% IO — severe imbalance in OOD setting.
+\end{itemize}
+
+\subsection{Results}
+
+\subsubsection{Binary IO Detection}
+
+\begin{table}[H]
+\centering
+\caption{Binary IO detection on the primary test set (R1+R2 held-out).}
+\begin{tabular}{lrrr}
+\toprule
+Model & Macro F1 & IO F1 & Accuracy \\
+\midrule
+Fine-tuned DistilBERT (EN) & \textbf{0.950} & \textbf{0.920} & 0.980 \\
+Fine-tuned DistilBERT (multilingual) & \textbf{0.950} & 0.900 & 0.980 \\
+TF-IDF + LR (ALL languages) & 0.944 & 0.902 & 0.976 \\
+TF-IDF + LR (EN only) & 0.942 & 0.900 & 0.973 \\
+Frozen ST + LR (EN) & 0.851 & 0.750 & 0.918 \\
+Frozen ST + LR (ALL) & 0.798 & 0.662 & 0.889 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Cross-Campaign OOD (Russia 3)}
+
+\begin{table}[H]
+\centering
+\caption{OOD evaluation on Russia 3 (580 accounts, 5 IO, Arabic-dominant).}
+\begin{tabular}{lrr}
+\toprule
+Model & Macro F1 & IO F1 \\
+\midrule
+TF-IDF + LR (EN) & 0.569 & 0.167 \\
+Fine-tuned DistilBERT (multilingual) & 0.570 & 0.150 \\
+TF-IDF + LR (ALL) & 0.548 & 0.118 \\
+Fine-tuned DistilBERT (EN) & 0.490 & 0.000 \\
+Frozen ST + LR (EN) & 0.460 & 0.048 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Coordination Detection}
+
+\textbf{Pairwise classifier} (50k positive pairs, 150k negative pairs):
+\begin{itemize}[noitemsep]
+    \item ROC-AUC: 0.815 \quad Macro F1: 0.705 \quad IO-pair F1: 0.590
+    \item Strongest positive signal: \texttt{text\_sim} (coefficient $+1.007$)
+    \item Strongest negative signal: \texttt{log\_followers\_j} (coefficient $-0.601$) — IO accounts tend to have fewer followers
+\end{itemize}
+
+\textbf{HDBSCAN clustering:}
+\begin{itemize}[noitemsep]
+    \item 3 clusters, 31.5\% noise rate
+    \item ARI: $-0.052$, NMI: 0.025 — essentially random assignment
+    \item Cluster 1 (1{,}782 accounts): 18.6\% IO rate; clusters 0 and 2 are near-zero IO
+\end{itemize}
+
+\textbf{Louvain community detection:}
+\begin{itemize}[noitemsep]
+    \item 1{,}104 communities detected
+    \item ARI: 0.016, NMI: 0.114
+    \item \textbf{Community \#274}: 34 accounts, 100\% IO — strongest coordination signal in the dataset
+    \item Most singleton or small communities contain 0\% IO accounts
+\end{itemize}
+
+\subsubsection{Calibration}
+
+Applying Platt scaling to the TF-IDF + LR base model:
+\begin{itemize}[noitemsep]
+    \item Uncalibrated macro F1: 0.942
+    \item Platt scaling: 0.951
+    \item Isotonic regression: 0.949
+\end{itemize}
+
+Platt scaling yields the best calibration, particularly improving precision at low-prevalence thresholds.
+
+\subsubsection{Feature Ablation}
+
+\begin{table}[H]
+\centering
+\caption{Feature ablation: sentence-transformer text embeddings fused with behavioral signals.}
+\begin{tabular}{lrr}
+\toprule
+Condition & Macro F1 & IO F1 \\
+\midrule
+Text (ST) only & 0.858 & 0.763 \\
+Behavioral only & 0.782 & 0.646 \\
+Text + all behavioral & \textbf{0.912} & \textbf{0.850} \\
+\midrule
+Text + \texttt{time\_entropy} & 0.885 & 0.806 \\
+Text + \texttt{log\_followers} & 0.862 & 0.768 \\
+Text + \texttt{mean\_hashtags\_per\_tweet} & 0.861 & 0.767 \\
+Text + \texttt{mean\_urls\_per\_tweet} & 0.859 & 0.764 \\
+Text + \texttt{mean\_mentions\_per\_tweet} & 0.859 & 0.764 \\
+Text + \texttt{unique\_hashtags} & 0.858 & 0.762 \\
+Text + \texttt{peak\_hour} & 0.855 & 0.758 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\texttt{time\_entropy} is the single most informative behavioral signal, adding $+0.043$ IO F1 over text alone. IO accounts post with significantly lower temporal entropy — their posting behavior is highly scheduled.
+
+\subsection{Discussion}
+
+Fine-tuning DistilBERT end-to-end yields the best per-account accuracy, but surprisingly TF-IDF + LR is competitive (macro F1 0.944 vs.\ 0.950), suggesting that bag-of-words lexical patterns are highly discriminative for IRA accounts. The frozen sentence-transformer baseline is weaker, indicating that general-purpose embeddings do not capture the specific linguistic fingerprints of IO accounts without fine-tuning.
+
+Behavioral features add substantial value when combined with text ($+0.054$ macro F1 over text alone). Posting time entropy is the key signal — IRA accounts operate on schedules, producing low-entropy temporal distributions.
+
+Louvain community detection outperforms HDBSCAN for coordination: HDBSCAN produces only 3 clusters and fails to separate IO from legitimate accounts (ARI $\approx 0$), while Louvain's resolution at the community level surfaces highly pure sub-networks (community \#274: 34 accounts, all IO).
+
+\section{Limitations}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{R3 OOD performance is near-chance.} With only 5 IO accounts in an Arabic-dominant dataset, IO F1 is unreliable. Multilingual fine-tuning helps slightly (IO F1 0.15 vs.\ 0.00) but is not sufficient.
+    \item \textbf{Pairwise coordination is quadratically expensive.} We subsample; a production system would need approximate nearest-neighbor search or blocking strategies.
+    \item \textbf{Ground truth for coordination is binary.} We use IO/legitimate labels as a proxy for coordination; in reality, some IO accounts may not be coordinated and some legitimate accounts may exhibit similar posting patterns.
+    \item \textbf{Behavioral features require metadata availability.} Follower counts and post timestamps may not always be available for historical data or API-rate-limited collection.
+    \item \textbf{Class imbalance:} R1+R2 is $\sim$10\% IO. We use macro F1 to account for this, but calibration is essential for deployment at realistic prevalence ($<5\%$).
+\end{itemize}
+
+\section{Conclusion}
+
+We built a multi-signal pipeline for detecting coordinated information operations on Twitter. Fine-tuned DistilBERT achieves macro F1 0.950 on the primary test set. Behavioral fusion (text + all behavioral signals) reaches macro F1 0.912 even without fine-tuning. Louvain community detection identifies a 34-account IO cluster with 100\% purity. Platt calibration improves macro F1 from 0.942 to 0.951 under low-prevalence conditions.
+
+The key takeaway is that \texttt{time\_entropy} — the scheduling regularity of an account's posting behavior — is the single most discriminative behavioral feature, which aligns with the known operational structure of the IRA (paid workers posting during work hours).
+
+\section{Future Work}
+
+\begin{itemize}[noitemsep]
+    \item Temporal coordination: detect accounts that post the same hashtags within narrow time windows (synchronized behavior).
+    \item Retweet network analysis: build a retweet graph and apply GNNs for joint text + graph representation learning.
+    \item Multilingual scale: train on all languages jointly with a multilingual backbone to improve OOD generalization.
+    \item Active learning: since labeling IO accounts is expensive, use uncertainty sampling to prioritize human review.
+\end{itemize}
+
+\section{Reproducibility}
+
+\begin{itemize}[noitemsep]
+    \item Random seed: 42 throughout.
+    \item Train/test split: stratified 80/20 at account level.
+    \item Tweet cap: 500 tweets per account; minimum 50 words after aggregation.
+    \item \textbf{Setup:}
+    \begin{verbatim}
+git clone https://github.com/tchowdhury30/dl-m2.git
+cd dl-m2
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+    \end{verbatim}
+    \item Run notebooks in order (01 $\to$ 02 $\to$ 03 $\to$ 04). Notebook 03 requires a Colab GPU.
+    \item Cached embeddings (.npy) and preprocessed parquets are gitignored; regenerate by running notebooks.
+\end{itemize}
+
+\section*{References}
+\begin{itemize}[noitemsep]
+    \item Varol, O., et al. (2017). Online Human-Bot Interactions: Detection, Estimation, and Characterization. \textit{ICWSM}.
+    \item Devlin, J., et al. (2019). BERT: Pre-training of Deep Bidirectional Transformers. \textit{NAACL}.
+    \item Luceri, L., et al. (2020). Detecting Troll Behavior via Inverse Reinforcement Learning. \textit{ICWSM}.
+    \item Pacheco, D., et al. (2021). Uncovering Coordinated Networks on Social Media. \textit{ICWSM}.
+    \item Twitter Transparency: \url{https://transparency.twitter.com/en/reports/information-operations.html}
+\end{itemize}
+
+\appendix
+\section{Appendix}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.45\textwidth]{outputs/cm_tfidf_en_primary.png}
+    \includegraphics[width=0.45\textwidth]{outputs/cm_st_en_primary.png}
+    \caption{Confusion matrices: TF-IDF EN (left) and Frozen ST EN (right) on primary test set.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{outputs/calibration_curves.png}
+    \caption{Calibration curves before and after Platt scaling.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{outputs/ablation_signals.png}
+    \caption{Feature ablation: IO F1 for each behavioral signal added to text embeddings.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{outputs/clustering_io_rates.png}
+    \caption{IO rate per cluster (HDBSCAN and Louvain top communities).}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{outputs/behavioral_distributions.png}
+    \caption{Distribution of behavioral features by account type (IO vs.\ legitimate).}
+\end{figure}
+
+\end{document}

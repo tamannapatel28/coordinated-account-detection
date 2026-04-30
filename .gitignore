@@ -6,6 +6,8 @@ outputs/*.parquet
 # Allow plots and results
 !outputs/*.png
 !outputs/*.csv
+!outputs/colab_*.parquet
+!outputs/behavioral_*.parquet
 
 # Python
 __pycache__/
