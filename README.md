@@ -17,7 +17,9 @@ We progress from TF-IDF baselines through fine-tuned DistilBERT to graph-based c
 - **Russia 1 + Russia 2** (~35k accounts, ~4.7M tweets) — primary train/test split
 - **Russia 3** (~580 accounts) — out-of-distribution cross-campaign evaluation
 
-Data is not included in this repo (Twitter Terms of Service). The raw parquet files should be placed in `data/parquets/` following this structure:
+These datasets were acquired from the **Internet Research Agency (IRA) Twitter collection** hosted on Zenodo - they are not included in this repo due to Twitter Terms of Service restrictions.
+
+The raw parquet files can be requested and downloaded from https://zenodo.org/records/14189061 - they should be placed in `data/parquets/` following this structure:
 
 ```
 data/parquets/
