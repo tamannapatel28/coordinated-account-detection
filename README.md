@@ -29,13 +29,33 @@ data/parquets/
 
 ## Setup
 
-```bash
+### Conda (recommended)
+
 git clone https://github.com/tchowdhury30/dl-m2.git
 cd dl-m2
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+
+conda env create -f environment.yml
+conda activate dl-m2
+
+jupyter notebook
+
+Note: First install may take a few minutes due to PyTorch and dependencies.
+
+### If Jupyter is missing
+
+pip install notebook ipykernel
+python -m ipykernel install --user --name dl-m2
+
+In Jupyter:
+Kernel → Change Kernel → dl-m2
+
+---
+
+### Pip alternative (less reliable)
+Requires Python 3.10 or 3.11:
+
+pip install torch torchvision torchaudio
 pip install -r requirements.txt
-```
 
 ## Project Structure
 

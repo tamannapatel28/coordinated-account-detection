@@ -1,0 +1,12 @@
+name: dl-m2
+channels:
+  - pytorch
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pytorch
+  - torchvision
+  - torchaudio
+  - pip
+  - pip:
+      - -r requirements.txt
